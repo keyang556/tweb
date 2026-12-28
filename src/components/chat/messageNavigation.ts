@@ -68,6 +68,27 @@ export function messageReactionSummary(counts: ReactionCount[], customEmojiName:
   return parts.length ? I18n.format('ReactionsTooltip', true, [parts.join(', ')]) : '';
 }
 
+export const DOCUMENT_A11Y_STATE_EVENT = 'document-a11y-state-change';
+
+/** A file saved via the browser may not be retained in Web K's local cache.
+ * Completion is based on the transfer promise, not the rounded displayed bytes. */
+export function documentTransferState({cached, cacheable, complete, uploading}: {
+  cached: boolean, cacheable: boolean, complete: boolean, uploading: boolean
+}) {
+  return I18n.format(complete ? (cached ? 'AccDescr.FileDownloaded' : 'AccDescr.FileTransferCompleted') :
+    uploading ? 'AccDescr.FileUploading' :
+    cached ? 'AccDescr.FileDownloaded' :
+    cacheable ? 'AccDescr.FileNotDownloaded' : 'AccDescr.FileNotCached', true);
+}
+
+export function documentMessageSummary(doc: HTMLElement) {
+  return [
+    doc.querySelector('.document-name')?.textContent?.trim(),
+    doc.dataset.a11yFileSize,
+    doc.dataset.a11yFileState
+  ].filter(Boolean).join(', ');
+}
+
 function focusStop(stop: HTMLElement) {
   stop.focus({preventScroll: true});
   stop.scrollIntoView({block: 'nearest', inline: 'nearest'});

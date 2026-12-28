@@ -30,7 +30,9 @@ With Keyboard and Screen Reader Support enabled:
   available. Reaction emoji and counts are appended to the message summary,
   updated when reactions change, with custom emoji alternatives and paid-star
   counts. Reaction operations remain in the existing UI; no extra tab stops.
-  File progress announcements are limited to the focused transfer.
+  File summaries use the exact total size, not hidden layout placeholders.
+  Transfer completion is distinguished from browser cache availability for
+  large files; progress announcements are limited to the focused transfer.
 - Rich message structure and original native poll/attachment controls remain.
   No new message transport, network calls for downloading files, or UI mode is
   introduced. With the accessibility layer off, message navigation is unchanged.

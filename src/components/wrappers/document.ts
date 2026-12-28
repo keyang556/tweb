@@ -20,6 +20,7 @@ import I18n, {joinElementsWith} from '@lib/langPack';
 import Button from '@components/button';
 import {FontWeightBold} from '@config/font';
 import Modes from '@config/modes';
+import {DOCUMENT_A11Y_STATE_EVENT, documentTransferState} from '@components/chat/messageNavigation';
 import {MAX_FILE_SAVE_SIZE} from '@appManagers/constants';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
@@ -335,12 +336,36 @@ export default async function wrapDocument({
 
   docDiv.prepend(icoDiv);
 
+  let transferComplete = false;
+  const updateDownloadAccessibleName = (progress?: string) => {
+    if(!Modes.a11y) return;
+    const state = progress || documentTransferState({
+      cached: !!cacheContext.downloaded || docDiv.classList.contains('downloaded'),
+      cacheable: canSaveToCache,
+      complete: transferComplete,
+      uploading: !!uploadingFileName && !transferComplete
+    });
+    // Do not read the visual size text: a hidden progress placeholder reserves
+    // width for the second value even when no transfer is running.
+    docDiv.dataset.a11yFileSize = bytesEl.textContent || '';
+    if(docDiv.dataset.a11yFileState !== state) {
+      docDiv.dataset.a11yFileState = state;
+      docDiv.dispatchEvent(new Event(DOCUMENT_A11Y_STATE_EVENT, {bubbles: true}));
+    }
+    if(!canOpen) return;
+    const opens = isMarkdown(doc) || isReadable(doc) || isViewable(doc);
+    const action = I18n.format(opens ? 'AccDescr.OpenDocument' : 'AccDescr.DownloadDocument', true, [doc.file_name || 'Unknown.file']);
+    icoDiv.setAttribute('aria-label', [action, docDiv.dataset.a11yFileSize, state].filter(Boolean).join(', '));
+  };
+  updateDownloadAccessibleName();
+
   if(!canActivate) {
     return docDiv;
   }
 
   let downloadDiv: HTMLElement | null = null, preloader: ProgressivePreloader | null = null;
   const onLoad = () => {
+    transferComplete = true;
     docDiv.classList.remove('downloading');
 
     if(doc.size !== undefined && doc.size > MAX_FILE_SAVE_SIZE && !uploadingFileName) {
@@ -373,13 +398,6 @@ export default async function wrapDocument({
     }
   };
 
-  const updateDownloadAccessibleName = (progress?: string) => {
-    if(!Modes.a11y || !canOpen) return;
-    const opens = isMarkdown(doc) || isReadable(doc) || isViewable(doc);
-    const action = I18n.format(opens ? 'AccDescr.OpenDocument' : 'AccDescr.DownloadDocument', true, [doc.file_name || 'Unknown.file']);
-    const state = progress || I18n.format(docDiv.classList.contains('downloaded') ? 'AccDescr.FileDownloaded' : 'AccDescr.FileNotDownloaded', true);
-    icoDiv.setAttribute('aria-label', [action, state, formatBytes(doc.size ?? 0).textContent].filter(Boolean).join(', '));
-  };
   // Only the focused transfer is announced, at meaningful milestones, not every packet.
   let progressAnnouncement: HTMLElement | undefined;
   let lastMilestone = -1;
@@ -393,12 +411,11 @@ export default async function wrapDocument({
     }
     progressAnnouncement.textContent = text;
   };
-  updateDownloadAccessibleName();
-
   const addByteProgress = (promise: CancellablePromise<any>) => {
     docDiv.classList.add('downloading');
+    transferComplete = false;
     lastMilestone = -1;
-    updateDownloadAccessibleName(I18n.format('AccDescr.FileDownloading', true));
+    updateDownloadAccessibleName(I18n.format(uploadingFileName ? 'AccDescr.FileUploading' : 'AccDescr.FileDownloading', true));
 
     const sizeContainer = document.createElement('span');
     const _bytesContainer = formatBytes(doc.size ?? 0);
@@ -425,7 +442,7 @@ export default async function wrapDocument({
         const milestone = Math.floor(percent / 10);
         if(milestone !== lastMilestone) {
           lastMilestone = milestone;
-          const text = I18n.format('AccDescr.FileDownloadingProgress', true, [percent, _d.textContent, formatBytes(total).textContent]);
+          const text = I18n.format(uploadingFileName ? 'AccDescr.FileUploadingProgress' : 'AccDescr.FileDownloadingProgress', true, [percent, _d.textContent, formatBytes(total).textContent]);
           updateDownloadAccessibleName(text);
           announceProgress(text);
         }

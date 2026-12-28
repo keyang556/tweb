@@ -11,7 +11,7 @@ import {logger} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import BubbleGroups, {BubbleGroup} from '@components/chat/bubbleGroups';
 import createDateBubble from '@components/chat/dateBubble';
-import {attachMessageNavigation, messageDeliveryState, messageReactionCounts, messageReactionSummary, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
+import {attachMessageNavigation, DOCUMENT_A11Y_STATE_EVENT, documentMessageSummary, messageDeliveryState, messageReactionCounts, messageReactionSummary, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
 import getPeerTitleText from '@components/wrappers/getPeerTitleText';
 import showDatePickerPopup from '@components/popups/datePicker';
 import confirmationPopup from '@components/confirmationPopup';
@@ -8419,13 +8419,8 @@ export default class ChatBubbles {
       // Do not read hidden text from the DOM; its preview already masks spoilers.
       const original = reply?.querySelector('.reply-subtitle');
       const originalText = original && !original.querySelector('.spoiler, .spoiler-text, .bluff-spoiler, [aria-hidden="true"] .spoiler-text') ? original.textContent?.trim() : '';
-      const attachments = Array.from(bubble.querySelectorAll<HTMLElement>('.document')).filter((el) => !el.closest('.reply')).map((el) => {
-        const name = el.querySelector('.document-name')?.textContent?.trim();
-        const size = el.querySelector('.document-size')?.textContent?.trim();
-        const state = el.classList.contains('downloading') ? I18n.format('AccDescr.FileDownloading', true) :
-          el.classList.contains('downloaded') ? I18n.format('AccDescr.FileDownloaded', true) : I18n.format('AccDescr.FileNotDownloaded', true);
-        return [name, size, state].filter(Boolean).join(', ');
-      });
+      const attachments = Array.from(bubble.querySelectorAll<HTMLElement>('.document'))
+      .filter((el) => !el.closest('.reply')).map(documentMessageSummary);
       const forwarded = bubble.classList.contains('forwarded') && bubble.querySelector('.name')?.textContent?.trim();
       const summary = [
         title,
@@ -8462,8 +8457,10 @@ export default class ChatBubbles {
       if(event.target === bubble) refresh();
     };
     bubble.addEventListener('focusin', onFocus);
+    bubble.addEventListener(DOCUMENT_A11Y_STATE_EVENT, refresh);
     middleware.onClean(() => {
       bubble.removeEventListener('focusin', onFocus);
+      bubble.removeEventListener(DOCUMENT_A11Y_STATE_EVENT, refresh);
       this.accessibleMessageRefresh.delete(bubble);
     });
   }

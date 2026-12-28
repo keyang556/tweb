@@ -1,6 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, expect, it, vi} from 'vitest';
-import {attachMessageNavigation, messageNavigationStops, messageReactionCounts, messageReactionSummary, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
+import {attachMessageNavigation, documentMessageSummary, documentTransferState, messageNavigationStops, messageReactionCounts, messageReactionSummary, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
 
 vi.mock('@lib/langPack', () => ({
   default: {format: (key: string, _plain: boolean, args?: string[]) => key === 'ReactionsTooltip' ? 'Reactions: ' + args?.[0] : key},
@@ -190,4 +190,25 @@ it('announces custom emoji and paid-star alternatives, excluding zero-count offe
   expect(messageReactionSummary(counts)).toBe('Reactions: AccDescr.CustomEmojiReaction 2, StarsReactionTitle 7');
   expect(messageReactionSummary(counts, () => '🎉')).toBe('Reactions: 🎉 2, StarsReactionTitle 7');
   expect(messageReactionSummary([counts[0]])).toBe('');
+});
+
+
+it('does not read the hidden duplicate file-size placeholder', () => {
+  const doc = document.createElement('div');
+  doc.className = 'document';
+  doc.innerHTML = '<div class="document-name">nvda_2025.3.4.exe</div><div class="document-size">48.7 MB<span style="visibility:hidden"> / 48.7 MB</span></div>';
+  doc.dataset.a11yFileSize = '48.7 MB';
+  doc.dataset.a11yFileState = documentTransferState({cached: false, cacheable: false, complete: false, uploading: false});
+  expect(documentMessageSummary(doc)).toBe('nvda_2025.3.4.exe, 48.7 MB, AccDescr.FileNotCached');
+  doc.dataset.a11yFileState = documentTransferState({cached: false, cacheable: false, complete: true, uploading: false});
+  expect(documentMessageSummary(doc)).toBe('nvda_2025.3.4.exe, 48.7 MB, AccDescr.FileTransferCompleted');
+});
+
+it('distinguishes cached files, unstarted downloads, completed transfers and uploads', () => {
+  const idle = {cached: false, cacheable: true, complete: false, uploading: false};
+  expect(documentTransferState(idle)).toBe('AccDescr.FileNotDownloaded');
+  expect(documentTransferState({...idle, cached: true})).toBe('AccDescr.FileDownloaded');
+  expect(documentTransferState({...idle, cached: true, complete: true})).toBe('AccDescr.FileDownloaded');
+  expect(documentTransferState({...idle, complete: true})).toBe('AccDescr.FileTransferCompleted');
+  expect(documentTransferState({...idle, uploading: true})).toBe('AccDescr.FileUploading');
 });

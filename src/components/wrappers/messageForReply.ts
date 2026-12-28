@@ -37,6 +37,7 @@ export type WrapMessageForReplyOptions = Modify<WrapMessageActionTextOptions, {
   usingMids?: number[],
   withoutMediaType?: boolean,
   withoutMessageIcon?: boolean,
+  fullText?: boolean,
   canTranslate?: boolean
 };
 
@@ -391,7 +392,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
 
   if(options.text) {
     // a cut here would move no entity: the rich preview cuts itself, around its entities
-    if(!isRichPreview) options.text = limitSymbols(options.text, 100);
+    if(!isRichPreview && !options.fullText) options.text = limitSymbols(options.text, 100);
 
     entities ??= parseEntities(options.text);
 

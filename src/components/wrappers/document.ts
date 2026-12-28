@@ -373,8 +373,32 @@ export default async function wrapDocument({
     }
   };
 
+  const updateDownloadAccessibleName = (progress?: string) => {
+    if(!Modes.a11y || !canOpen) return;
+    const opens = isMarkdown(doc) || isReadable(doc) || isViewable(doc);
+    const action = I18n.format(opens ? 'AccDescr.OpenDocument' : 'AccDescr.DownloadDocument', true, [doc.file_name || 'Unknown.file']);
+    const state = progress || I18n.format(docDiv.classList.contains('downloaded') ? 'AccDescr.FileDownloaded' : 'AccDescr.FileNotDownloaded', true);
+    icoDiv.setAttribute('aria-label', [action, state, formatBytes(doc.size ?? 0).textContent].filter(Boolean).join(', '));
+  };
+  // Only the focused transfer is announced, at meaningful milestones, not every packet.
+  let progressAnnouncement: HTMLElement | undefined;
+  let lastMilestone = -1;
+  const announceProgress = (text: string) => {
+    if(!Modes.a11y || !docDiv.contains(docDiv.ownerDocument.activeElement)) return;
+    if(!progressAnnouncement) {
+      progressAnnouncement = document.createElement('span');
+      progressAnnouncement.className = 'sr-only';
+      progressAnnouncement.setAttribute('role', 'status');
+      docDiv.append(progressAnnouncement);
+    }
+    progressAnnouncement.textContent = text;
+  };
+  updateDownloadAccessibleName();
+
   const addByteProgress = (promise: CancellablePromise<any>) => {
     docDiv.classList.add('downloading');
+    lastMilestone = -1;
+    updateDownloadAccessibleName(I18n.format('AccDescr.FileDownloading', true));
 
     const sizeContainer = document.createElement('span');
     const _bytesContainer = formatBytes(doc.size ?? 0);
@@ -383,6 +407,7 @@ export default async function wrapDocument({
     promise.then(() => preloader?.whenCaughtUp()).then(onLoad, () => docDiv.classList.remove('downloading')).finally(() => {
       bytesContainer.style.visibility = '';
       sizeContainer.remove();
+      updateDownloadAccessibleName();
     });
 
     const format = (bytes: number) => formatBytes(bytes);
@@ -394,6 +419,17 @@ export default async function wrapDocument({
       const _d = format(progress.done);
       d.replaceWith(_d);
       d = _d;
+      const total = doc.size ?? 0;
+      if(total > 0 && Modes.a11y) {
+        const percent = Math.min(99, Math.floor(progress.done * 100 / total));
+        const milestone = Math.floor(percent / 10);
+        if(milestone !== lastMilestone) {
+          lastMilestone = milestone;
+          const text = I18n.format('AccDescr.FileDownloadingProgress', true, [percent, _d.textContent, formatBytes(total).textContent]);
+          updateDownloadAccessibleName(text);
+          announceProgress(text);
+        }
+      }
     });
   };
 

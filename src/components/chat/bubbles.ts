@@ -11,6 +11,8 @@ import {logger} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import BubbleGroups, {BubbleGroup} from '@components/chat/bubbleGroups';
 import createDateBubble from '@components/chat/dateBubble';
+import {attachMessageNavigation, messageDeliveryState, setMessageHeading, updateUnreadMessageHeading} from '@components/chat/messageNavigation';
+import getPeerTitleText from '@components/wrappers/getPeerTitleText';
 import showDatePickerPopup from '@components/popups/datePicker';
 import confirmationPopup from '@components/confirmationPopup';
 import {clearHistoryDaysWithConfirmation} from '@components/clearHistory';
@@ -178,7 +180,7 @@ import {FullMid, isSameMessage, makeFullMid, splitFullMid} from '@appManagers/ut
 import apiManagerProxy from '@lib/apiManagerProxy';
 import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import addAnchorListener, {UNSAFE_ANCHOR_LINK_TYPES} from '@helpers/addAnchorListener';
-import {formatDaysDuration, formatMonthsDuration} from '@helpers/date';
+import {formatDaysDuration, formatFullSentTime, formatMonthsDuration} from '@helpers/date';
 import {JSX} from 'solid-js';
 import Giveaway, {getGiftAssetName, onGiveawayClick} from '@components/chat/giveaway';
 import showGiftLinkPopup from '@components/popups/giftLink';
@@ -954,6 +956,8 @@ export default class ChatBubbles {
   private messagesQueueOnRenderAdditional?: () => void;
 
   private firstUnreadBubble: HTMLElement | null = null;
+  private detachMessageNavigation?: () => void;
+  private accessibleMessageRefresh = new WeakMap<HTMLElement, (message?: MyMessage) => void>();
   private firstUnreadFullMid?: FullMid;
   private attachedUnreadBubble?: boolean;
 
@@ -5290,6 +5294,9 @@ export default class ChatBubbles {
 
     this.scrollable.container.append(this.paddingTop, this.chatInner, this.paddingBottom);
 
+    if(Modes.a11y) {
+      this.detachMessageNavigation = attachMessageNavigation(this.scrollable.container, IS_MOBILE, (up) => this.loadMoreHistory(up));
+    }
     this.scrollable.onAdditionalScroll = this.onScroll;
     this.scrollable.onScrolledTop = () => this.loadMoreHistory(true);
     this.scrollable.onScrolledBottom = () => this.loadMoreHistory(false);
@@ -6249,6 +6256,11 @@ export default class ChatBubbles {
     const bubble = this.createDateBubble(timestamp, date);
     const fakeBubble = this.createDateBubble(timestamp, date);
     fakeBubble.classList.add('is-fake');
+    if(Modes.a11y) {
+      bubble.setAttribute('role', 'heading');
+      bubble.setAttribute('aria-level', '3');
+      fakeBubble.setAttribute('aria-hidden', 'true');
+    }
 
     const container = document.createElement('section');
     container.className = 'bubbles-date-group';
@@ -6292,6 +6304,8 @@ export default class ChatBubbles {
   }
 
   private destroyScrollable() {
+    this.detachMessageNavigation?.();
+    this.detachMessageNavigation = undefined;
     this.scrollable.destroy();
   }
 
@@ -8300,6 +8314,9 @@ export default class ChatBubbles {
       const promise = originalPromise.then((r) => {
         if(!r || !realMiddleware()) return;
         makeMediaPreviewsAccessible(renderedBubble);
+        if(Modes.a11y && isMessage(message) && !renderedBubble.classList.contains('is-sponsored') && message.date > 0) {
+          void this.describeAccessibleMessage(renderedBubble, message, middleware).catch(noop);
+        }
         return {...r, updatePosition, canAnimateLadder} as NonNullable<typeof result>;
       });
 
@@ -8334,6 +8351,73 @@ export default class ChatBubbles {
     this.reconcilePendingStreamedMessageUpdate(fullMid);
     this.renderPendingRerender(fullMid);
     return result;
+  }
+
+  private async describeAccessibleMessage(bubble: HTMLElement, message: MyMessage, middleware: Middleware) {
+    const managers = this.managers;
+    const sender = message.pFlags.out ? I18n.format('FromYou', true) :
+      await getPeerTitleText({peerId: message.fromId || message.peerId || this.peerId, plainText: true, managers});
+    if(!middleware()) return;
+    let body = await wrapMessageForReply({message, plain: true, fullText: true, managers,
+      withoutMediaType: !!bubble.querySelector('.document') && message._ === 'message' && !!message.message});
+    let current = message;
+    let revision = 0;
+    if(!middleware()) return;
+    const title = sender || I18n.format('AccDescr.Message', true);
+    const refresh = () => {
+      if(!middleware()) return;
+      const reply = bubble.querySelector<HTMLElement>('.reply');
+      const recipient = reply?.querySelector('.reply-title')?.textContent?.trim();
+      // The rendered reply may be a spoiler, or the original may be unloaded.
+      // Do not read hidden text from the DOM; its preview already masks spoilers.
+      const original = reply?.querySelector('.reply-subtitle');
+      const originalText = original && !original.querySelector('.spoiler, .spoiler-text, .bluff-spoiler, [aria-hidden="true"] .spoiler-text') ? original.textContent?.trim() : '';
+      const attachments = Array.from(bubble.querySelectorAll<HTMLElement>('.document')).filter((el) => !el.closest('.reply')).map((el) => {
+        const name = el.querySelector('.document-name')?.textContent?.trim();
+        const size = el.querySelector('.document-size')?.textContent?.trim();
+        const state = el.classList.contains('downloading') ? I18n.format('AccDescr.FileDownloading', true) :
+          el.classList.contains('downloaded') ? I18n.format('AccDescr.FileDownloaded', true) : I18n.format('AccDescr.FileNotDownloaded', true);
+        return [name, size, state].filter(Boolean).join(', ');
+      });
+      const forwarded = bubble.classList.contains('forwarded') && bubble.querySelector('.name')?.textContent?.trim();
+      const summary = [
+        title,
+        forwarded,
+        recipient && I18n.format('ReplyTo', true, [recipient]),
+        ...attachments,
+        attachments.length && current._ === 'message' && !current.message ? '' : body,
+        originalText && I18n.format('AccDescr.OriginalMessage', true, [originalText]),
+        current._ === 'message' && current.pFlags.pinned && I18n.format('AccDescr.MessagePinned', true),
+        current._ === 'message' && current.edit_date && !current.pFlags.edit_hide && I18n.format('EditedMessage', true),
+        current.date > 0 && formatFullSentTime(current.date).textContent,
+        messageDeliveryState(bubble)
+      ].filter(Boolean).join(', ');
+      setMessageHeading(bubble, title, summary);
+    };
+    refresh();
+    this.accessibleMessageRefresh.set(bubble, (updated) => {
+      if(!updated) {
+        refresh();
+        return;
+      }
+      const version = ++revision;
+      current = updated;
+      void wrapMessageForReply({message: updated, plain: true, fullText: true, managers,
+        withoutMediaType: !!bubble.querySelector('.document') && updated._ === 'message' && !!updated.message})
+      .then((result) => {
+        if(!middleware() || revision !== version) return;
+        body = result;
+        refresh();
+      }, noop);
+    });
+    const onFocus = (event: FocusEvent) => {
+      if(event.target === bubble) refresh();
+    };
+    bubble.addEventListener('focusin', onFocus);
+    middleware.onClean(() => {
+      bubble.removeEventListener('focusin', onFocus);
+      this.accessibleMessageRefresh.delete(bubble);
+    });
   }
 
   private renderPendingRerender(fullMid: FullMid) {
@@ -8393,6 +8477,7 @@ export default class ChatBubbles {
         element.prepend(newIcon);
       }
     });
+    if(Modes.a11y) this.accessibleMessageRefresh.get(bubble)?.();
   }
 
   private setBubblePinned(bubble: HTMLElement, pinned: boolean) {
@@ -8645,6 +8730,7 @@ export default class ChatBubbles {
     const updateLocalOnEdit = this.updateLocalOnEdit.get(bubble);
     if(updateLocalOnEdit?.(message as Message.message) === false) return false;
     const updatedBody = message._ === 'message' && this.updateSolidMessageBody(bubble, message);
+    if(Modes.a11y && (updateLocalOnEdit || updatedBody)) this.accessibleMessageRefresh.get(bubble)?.(message);
     return !!updateLocalOnEdit || updatedBody;
   }
 
@@ -15078,11 +15164,13 @@ export default class ChatBubbles {
 
     if(this.firstUnreadBubble && this.firstUnreadBubble !== bubble) {
       this.firstUnreadBubble.classList.remove('is-first-unread');
+      if(Modes.a11y) updateUnreadMessageHeading(this.firstUnreadBubble, false);
       this.firstUnreadBubble = null;
     }
 
-    if(firstUnreadMid !== historyMaxId) {
+    if(firstUnreadMid !== historyMaxId || Modes.a11y) {
       bubble.classList.add('is-first-unread');
+      if(Modes.a11y) updateUnreadMessageHeading(bubble, true);
     }
 
     this.firstUnreadBubble = bubble;

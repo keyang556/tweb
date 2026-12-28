@@ -20,7 +20,12 @@ With Keyboard and Screen Reader Support enabled:
   input methods, selection, poll controls and other nested controls retain
   their existing behavior.
 - On desktops only the active stop and that message's original controls are in the
-  sequential tab order. Mobile keeps all independent controls in the tab order.
+  sequential tab order. Mobile exposes one native action button with the full
+  message summary, suppresses duplicate static content, and retains independent
+  native/custom links, download, poll and media controls. Activating the message
+  button (TalkBack/VoiceOver default action) and long-pressing its ordinary
+  message surface route to Web K's existing context menu. Rich formatted content
+  can be expanded on demand; alternative translated text remains readable.
 - Desktop accessibility mode advances Telegram's cumulative inbox read cursor
   only through a focused message, not through other visible messages or a date/
   unread separator. Mention/reaction reads follow that message too. Mobile retains
@@ -45,7 +50,7 @@ With Keyboard and Screen Reader Support enabled:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec vitest run src/tests/messageNavigation.test.ts src/tests/messageAccessibilityDetails.test.ts src/tests/keyboardFocusGuard.test.ts src/tests/chatBubblesNavigation.test.ts
+pnpm exec vitest run src/tests/messageNavigation.test.ts src/tests/mobileMessageAccessibility.test.ts src/tests/messageAccessibilityDetails.test.ts src/tests/keyboardFocusGuard.test.ts src/tests/chatBubblesNavigation.test.ts
 pnpm exec tsc --noEmit
 pnpm run generate-changelog
 pnpm exec vite build

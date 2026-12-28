@@ -1,3 +1,4 @@
+import {wrapMobileMessageTextRuns} from '@components/chat/mobileMessageTextRuns';
 import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
 import deepEqual from '@helpers/object/deepEqual';
 import {MessageEntity, TextWithEntities} from '@layer';
@@ -77,6 +78,7 @@ export type SolidInlineTextProps = {
 };
 
 export type SolidMessageTextBodyProps = {
+  mobileMessageSummary?: boolean,
   snapshot: Accessor<MessageTextBodySnapshot>,
   richTextOptions?: Accessor<WrapRichTextOptions | undefined>,
   reducedMotion?: Accessor<boolean>,
@@ -594,12 +596,14 @@ type RenderedTextChunk = {
 };
 
 const STATIC_TEXT_WRAPPERS = new Set(['STRONG', 'EM', 'DEL', 'U', 'CODE', 'I', 'SUB', 'SUP']);
+const isStaticTextWrapper = (element: HTMLElement) => STATIC_TEXT_WRAPPERS.has(element.tagName) ||
+  (element.tagName === 'SPAN' && element.hasAttribute('data-message-a11y-static'));
 
 function getStaticTextLeaf(node: ChildNode): Text | undefined {
   let current = node;
   while(current.nodeType === Node.ELEMENT_NODE) {
     const element = current as HTMLElement;
-    if(!STATIC_TEXT_WRAPPERS.has(element.tagName) || element.childNodes.length !== 1 || !element.firstChild) return;
+    if(!isStaticTextWrapper(element) || element.childNodes.length !== 1 || !element.firstChild) return;
     current = element.firstChild;
   }
   return current.nodeType === Node.TEXT_NODE ? current as Text : undefined;
@@ -615,7 +619,7 @@ function haveSameStaticTextShell(left: ChildNode, right: ChildNode): boolean {
   const rightElement = right as HTMLElement;
   if(
     leftElement.tagName !== rightElement.tagName ||
-    !STATIC_TEXT_WRAPPERS.has(leftElement.tagName) ||
+    !isStaticTextWrapper(leftElement) ||
     leftElement.attributes.length !== rightElement.attributes.length ||
     leftElement.childNodes.length !== 1 ||
     rightElement.childNodes.length !== 1 ||
@@ -1434,6 +1438,8 @@ export function SolidMessageTextBody(props: SolidMessageTextBodyProps): JSX.Elem
         visibleGraphemes={visibleGraphemes}
         richTextOptions={props.richTextOptions}
         class={styles.Content}
+        processFragment={props.mobileMessageSummary ? wrapMobileMessageTextRuns : undefined}
+        processFragmentMode={props.mobileMessageSummary ? 'chunk' : undefined}
         onLayout={props.onLayout}
       />
       <Show when={showDots()}>

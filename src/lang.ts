@@ -5979,6 +5979,8 @@ const lang = {
   'AccDescr.EmailCode': 'Email code',
   'AccDescr.ChatList': 'Chat list',
   'AccDescr.MessageHistory': 'Message history',
+  'AccDescr.ReadFormattedMessage': 'Read formatted message',
+  'AccDescr.CollapseFormattedMessage': 'Collapse formatted message',
   'AccDescr.Message': 'Message',
   'AccDescr.OriginalMessage': 'Original message: %s',
   'AccDescr.MessageSending': 'Sending',

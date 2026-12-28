@@ -11,6 +11,7 @@ import {logger} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import BubbleGroups, {BubbleGroup} from '@components/chat/bubbleGroups';
 import createDateBubble from '@components/chat/dateBubble';
+import {MOBILE_MESSAGE_PRIMARY, wrapMobileMessageTextRuns} from '@components/chat/mobileMessageAccessibility';
 import {attachMessageNavigation, DOCUMENT_A11Y_STATE_EVENT, documentMessageSummary, messageDeliveryState, messageReactionCounts, messageReactionSummary, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
 import getPeerTitleText from '@components/wrappers/getPeerTitleText';
 import showDatePickerPopup from '@components/popups/datePicker';
@@ -8476,7 +8477,7 @@ export default class ChatBubbles {
         ...(detailed ? accessibleMessageCounters(detailed) : []),
         messageReactionSummary(reactions, (id) => customReactionNames.get(id))
       ].filter(Boolean).join(', ');
-      setMessageHeading(bubble, title, summary);
+      setMessageHeading(bubble, title, summary, IS_MOBILE, latest._ === 'message' && !!latest.rich_message);
     };
     refresh();
     this.accessibleMessageRefresh.set(bubble, (updated) => {
@@ -8498,7 +8499,7 @@ export default class ChatBubbles {
       }, noop);
     });
     const onFocus = (event: FocusEvent) => {
-      if(event.target === bubble) refresh();
+      if(event.target === bubble || (event.target as HTMLElement).matches(MOBILE_MESSAGE_PRIMARY)) refresh();
     };
     bubble.addEventListener('focusin', onFocus);
     bubble.addEventListener(DOCUMENT_A11Y_STATE_EVENT, refresh);
@@ -10436,6 +10437,7 @@ export default class ChatBubbles {
           richTextOptions: getPolicy(),
           reducedMotion: useReducedMotion(),
           isTranslation: translated,
+          mobileMessageSummary: Modes.a11y && IS_MOBILE,
           translation: canTranslate ? {
             enabled: true,
             summarizing,
@@ -10484,7 +10486,9 @@ export default class ChatBubbles {
       messageDiv.append(element);
       if(messageWithMessage.pFlags.currentlyTyping) isMessageEmpty = false;
     } else if(needToSetHTML) {
-      setInnerHTML(messageDiv, getLegacyRichText() || '');
+      const legacy = getLegacyRichText();
+      if(Modes.a11y && IS_MOBILE && legacy instanceof DocumentFragment) wrapMobileMessageTextRuns(legacy);
+      setInnerHTML(messageDiv, legacy || '');
     }
 
     if(needToSetHTML) {

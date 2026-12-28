@@ -45,6 +45,7 @@ export type CreateSolidMessageBodyOptions = {
   translation?: SolidMessageBodyTranslationOptions,
   // News passes the translation as the message body. Its checklist must not edit the original.
   isTranslation?: boolean,
+  mobileMessageSummary?: boolean,
   reducedMotion?: Accessor<boolean>,
   scrollToElement?: (element: HTMLElement) => void,
   onRichBubbleLayout?: (layout: RichMessageBubbleLayout) => void,
@@ -128,6 +129,7 @@ function SolidMessageBody(props: {
   richTextOptions: Accessor<WrapRichTextOptions | undefined>,
   translation?: SolidMessageBodyTranslationOptions,
   isTranslation?: boolean,
+  mobileMessageSummary?: boolean,
   reducedMotion?: Accessor<boolean>,
   scrollToElement?: (element: HTMLElement) => void,
   onRichBubbleLayout?: (layout: RichMessageBubbleLayout) => void,
@@ -362,12 +364,14 @@ function SolidMessageBody(props: {
       <Show when={summaryHeader()}>{(header) => <div class={styles.SummaryHeader}>{header()}</div>}</Show>
       <span
         classList={{'text-loading': loading()}}
+        data-message-a11y-preserve={props.mobileMessageSummary && activeTextDisplay() ? '' : undefined}
         style={{display: page() && !showingTranslatedText() ? 'none' : undefined}}
       >
         <SolidMessageTextBody
           snapshot={textSnapshot}
           richTextOptions={props.richTextOptions}
           reducedMotion={props.reducedMotion}
+          mobileMessageSummary={props.mobileMessageSummary}
           inline
           onLayout={props.onLayout}
           onReveal={(event) => {
@@ -420,6 +424,7 @@ export function createSolidMessageBody(
         richTextOptions={richTextOptions}
         translation={options.translation}
         isTranslation={options.isTranslation}
+        mobileMessageSummary={options.mobileMessageSummary}
         reducedMotion={options.reducedMotion}
         scrollToElement={options.scrollToElement}
         onRichBubbleLayout={options.onRichBubbleLayout}

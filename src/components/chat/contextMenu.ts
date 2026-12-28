@@ -15,6 +15,7 @@ import {createRoot} from 'solid-js';
 import usePeerTranslation from '@hooks/usePeerTranslation';
 import getSelectionElementFromTarget from '@components/chat/getSelectionElementFromTarget';
 import attachMessageTap from '@components/chat/messageTap';
+import {mobileMessageMenuTarget, openMobileMessageMenu} from '@components/chat/mobileMessageAccessibility';
 import getBubbleFullMid from '@components/chat/getBubbleFullMid';
 import {canReactToMessage, getQuickReaction, QuickReaction} from '@components/chat/quickReaction';
 import {isRichMessageActionTarget} from '@components/chat/bubbles/richMessageTargets';
@@ -337,11 +338,13 @@ export default class ChatContextMenu {
             if(!this.chat.selection.isSelecting) this.onContextMenu(e);
             return;
           }
+          const mobilePrimary = Modes.a11y && mobileMessageMenuTarget(e.target);
           if(
             !this.chat.selection.isSelecting &&
-            (e.target as HTMLElement).closest('reaction-element')
+            (mobilePrimary || (e.target as HTMLElement).closest('reaction-element'))
           ) {
-            this.onContextMenu(e);
+            if(mobilePrimary) openMobileMessageMenu(mobilePrimary);
+            else this.onContextMenu(e);
             const options = {
               capture: true,
               once: true

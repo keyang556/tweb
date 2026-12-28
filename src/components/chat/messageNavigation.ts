@@ -2,11 +2,12 @@ import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import I18n, {i18n} from '@lib/langPack';
 import type {ReactionCount} from '@layer';
 import type ReactionsElement from '@components/chat/reactions';
+import {getMobileMessagePrimary, MOBILE_MESSAGE_PRIMARY, setMobileMessageSummary, syncMobileMessageGrouping, restoreMobileMessageGrouping} from '@components/chat/mobileMessageAccessibility';
 
 const articleSelector = '.bubble[role="article"][data-mid]:not(.is-date):not(.is-sponsored)';
 const unreadSelector = '.message-a11y-unread';
 const dateSelector = '.bubble.is-date:not(.is-fake)[role="heading"]';
-const stopSelector = [articleSelector, unreadSelector, dateSelector].join(',');
+const stopSelector = [articleSelector, unreadSelector, dateSelector, MOBILE_MESSAGE_PRIMARY].join(',');
 
 /** Touch screen reader gestures do not reliably dispatch DOM focus on mobile. */
 export const usesFocusedHistoryReads = (a11y: boolean, mobile: boolean) => a11y && !mobile;
@@ -16,7 +17,8 @@ export function messageNavigationStops(history: HTMLElement): HTMLElement[] {
     if(element.closest('[hidden], [inert], [aria-hidden="true"]')) return [];
     if(element.matches(dateSelector)) return [element];
     const unread = element.querySelector<HTMLElement>(':scope > ' + unreadSelector);
-    return unread && !unread.closest('[hidden], [inert], [aria-hidden="true"]') ? [unread, element] : [element];
+    const primary = getMobileMessagePrimary(element) || element;
+    return unread && !unread.closest('[hidden], [inert], [aria-hidden="true"]') ? [unread, primary] : [primary];
   });
 }
 
@@ -35,7 +37,11 @@ export function updateUnreadMessageHeading(article: HTMLElement, unread: boolean
   article.prepend(heading);
 }
 
-export function setMessageHeading(article: HTMLElement, title: string, summary: string) {
+export function setMessageHeading(article: HTMLElement, title: string, summary: string, mobile = false, hasFormattedContent = false) {
+  if(mobile) {
+    setMobileMessageSummary(article, summary, hasFormattedContent);
+    return;
+  }
   let heading = article.querySelector<HTMLElement>(':scope > .message-a11y-heading');
   if(!heading) {
     heading = document.createElement('span');
@@ -91,7 +97,8 @@ export function documentMessageSummary(doc: HTMLElement) {
 
 function focusStop(stop: HTMLElement) {
   stop.focus({preventScroll: true});
-  stop.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  const scrollTarget = stop.matches(MOBILE_MESSAGE_PRIMARY) ? stop.closest<HTMLElement>(articleSelector) || stop : stop;
+  scrollTarget.scrollIntoView({block: 'nearest', inline: 'nearest'});
 }
 
 /** Own unmodified navigation keys only on history, message or delimiter focus. */
@@ -100,32 +107,46 @@ export function attachMessageNavigation(history: HTMLElement, mobile: boolean, l
   let focusedArticle: HTMLElement | undefined;
   let pending: {from: HTMLElement, direction: number, requested: number} | undefined;
   const originalTabs = new WeakMap<HTMLElement, string | null>();
+  const preparedMobile = new WeakSet<HTMLElement>();
+  const dirtyMobile = new Set<HTMLElement>();
   const controls = (article: HTMLElement) => Array.from(article.querySelectorAll<HTMLElement>(
     'button, a[href], input, select, textarea, [tabindex]'
   )).filter((el) => !el.matches(unreadSelector) && el.closest(articleSelector) === article);
 
   const sync = () => {
     const stops = messageNavigationStops(history);
-    const articles = stops.filter((el) => el.matches(articleSelector));
+    const articles = Array.from(history.querySelectorAll<HTMLElement>(articleSelector)).filter((article) => !article.closest('[hidden], [inert], [aria-hidden="true"]'));
     if(focusedArticle && !focusedArticle.isConnected && history.ownerDocument.activeElement === history.ownerDocument.body) {
       const old = focusedArticle;
       focusedArticle = undefined;
       const replacement = articles.find((article) => article.dataset.mid === old.dataset.mid && article.dataset.peerId === old.dataset.peerId);
       if(replacement) {
-        selected = replacement;
-        focusStop(replacement);
+        selected = getMobileMessagePrimary(replacement) || replacement;
+        focusStop(selected);
       }
     }
     if(!selected || !stops.includes(selected)) {
       const unread = stops.find((el) => el.matches(unreadSelector));
-      selected = unread || articles[articles.length - 1] || stops[stops.length - 1];
+      const last = articles[articles.length - 1];
+      selected = unread || (last && (getMobileMessagePrimary(last) || last)) || stops[stops.length - 1];
     }
     for(const stop of stops) {
-      if(stop.matches(articleSelector)) continue;
+      if(stop.matches(articleSelector) || stop.matches(MOBILE_MESSAGE_PRIMARY)) continue;
       const tabIndex = mobile || stop === selected ? 0 : -1;
       if(stop.getAttribute('tabindex') !== String(tabIndex)) stop.tabIndex = tabIndex;
     }
     for(const article of articles) {
+      const primary = mobile && getMobileMessagePrimary(article);
+      if(primary) {
+        if(article.hasAttribute('tabindex')) article.removeAttribute('tabindex');
+        if(primary.tabIndex !== 0) primary.tabIndex = 0;
+        if(!preparedMobile.has(article) || dirtyMobile.has(article)) {
+          preparedMobile.add(article);
+          dirtyMobile.delete(article);
+          syncMobileMessageGrouping(article);
+        }
+        continue;
+      }
       const active = mobile || article === selected;
       if(article.getAttribute('tabindex') !== String(active ? 0 : -1)) article.tabIndex = active ? 0 : -1;
       // Preserve native poll roving tabindex and other controls' original semantics.
@@ -142,6 +163,7 @@ export function attachMessageNavigation(history: HTMLElement, mobile: boolean, l
         }
       }
     }
+    dirtyMobile.clear();
     if(pending) {
       const {from, direction} = pending;
       const next = stops[stops.indexOf(from) + direction];
@@ -162,8 +184,10 @@ export function attachMessageNavigation(history: HTMLElement, mobile: boolean, l
       focusedArticle = undefined;
       sync();
     } else if(article && history.contains(article)) {
-      selected = article;
-      focusedArticle = target === article ? article : undefined;
+      const primary = getMobileMessagePrimary(article);
+      selected = primary || article;
+      focusedArticle = target === article || target === primary ? article : undefined;
+      if(mobile) dirtyMobile.add(article);
       sync();
       onMessageFocus(article);
     }
@@ -218,11 +242,20 @@ export function attachMessageNavigation(history: HTMLElement, mobile: boolean, l
   history.addEventListener('keydown', keydown, true);
   // History pages, edits, and polls are mounted asynchronously. Never move focus
   // on arrival except for an explicit arrow at a pagination boundary.
-  const observer = new MutationObserver(sync);
-  observer.observe(history, {childList: true, subtree: true});
+  const observer = new MutationObserver((records) => {
+    if(mobile) for(const record of records) {
+      const element = record.target instanceof Element ? record.target : record.target.parentElement;
+      const article = element?.closest<HTMLElement>(articleSelector);
+      if(article && history.contains(article)) dirtyMobile.add(article);
+    }
+    sync();
+  });
+  observer.observe(history, {childList: true, subtree: true, attributes: mobile,
+    ...(mobile ? {attributeFilter: ['role', 'tabindex', 'href', 'data-text-link', 'data-message-a11y-preserve', 'contenteditable', 'aria-live']} : {})});
   sync();
   return () => {
     observer.disconnect();
+    if(mobile) for(const article of Array.from(history.querySelectorAll<HTMLElement>(articleSelector))) restoreMobileMessageGrouping(article);
     history.removeEventListener('focusout', leave);
     history.removeEventListener('focusin', focus);
     history.removeEventListener('keydown', keydown, true);

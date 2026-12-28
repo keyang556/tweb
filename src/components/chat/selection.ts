@@ -16,6 +16,7 @@ import showSendNowPopup from '@components/popups/sendNow';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
 import {IS_MOBILE_SAFARI} from '@environment/userAgent';
 import Modes from '@config/modes';
+import {mobileMessageMenuTarget} from '@components/chat/mobileMessageAccessibility';
 import I18n, {i18n, _i18n} from '@lib/langPack';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
@@ -137,6 +138,7 @@ export class AppSelection extends EventListenerBase<{
       attachContextMenuListener({
         element: listenElement,
         callback: (e) => {
+          if(Modes.a11y && mobileMessageMenuTarget(e.target)) return;
           if(this.holdOn(e.target as HTMLElement)) cancelEvent(e as any);
         },
         listenerSetter

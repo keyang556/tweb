@@ -80,3 +80,13 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
   font-weight: var(--font-weight-bold);
 }
+
+
+// On mobile the accessible message button is separate from its visual
+// children. Keep the visible focus ring on the message rather than its tiny
+// screen-reader-only activation node.
+:root:where(.a11y) .bubble:has(.message-a11y-mobile-primary:focus-visible) > .bubble-content-wrapper,
+:root:where(.a11y) .bubble:has(.message-a11y-mobile-details:focus-visible) > .bubble-content-wrapper {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}

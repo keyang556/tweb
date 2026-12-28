@@ -1,9 +1,13 @@
 # Issue 711 experiment
 
 This branch is an **unofficial test build**, based on Web K's master at
-`a62e2157505cdb518848486f0bc50701fa5e66dc`. It is not intended for production
-accounts. Production builds on this branch use Telegram's test data centers
-(`VITE_TEST_DC=1`) and the upstream repository's existing development app credentials.
+`a62e2157505cdb518848486f0bc50701fa5e66dc`. It is intended for private development testing only, not general distribution.
+The preview uses standard Telegram data centers and the upstream repository's
+existing sample app credentials, which are restricted by Telegram to testing.
+Sign in yourself using a dedicated test account if possible. Do not enter
+private messages or files while testing experimental code. To use test data
+centers explicitly, append `?test=1`; random fixed-code test accounts are
+no longer generally available. Obtain your own API ID for public distribution.
 
 With Keyboard and Screen Reader Support enabled:
 
@@ -37,7 +41,7 @@ Vite does not copy the public directory (Web K's server serves it as a fallback)
 For a standalone static deployment, provide the fixed public assets alongside
 the built output, while preserving the newly generated index and chunks.
 
-Manual NVDA (browse and focus mode) and TalkBack testing on an actual test-DC
+Manual NVDA (browse and focus mode) and TalkBack testing on an actual test-account
 conversation, including mixed-media messages, rich content and asynchronously
 loaded replies, is still required. This experiment is not a claim that the
 upstream issue has been resolved.

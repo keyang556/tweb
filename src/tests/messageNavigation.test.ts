@@ -1,13 +1,13 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, expect, it, vi} from 'vitest';
-import {attachMessageNavigation, messageNavigationStops, setMessageHeading, updateUnreadMessageHeading} from '@components/chat/messageNavigation';
+import {attachMessageNavigation, messageNavigationStops, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
 
 vi.mock('@lib/langPack', () => ({
   default: {format: (key: string) => key},
   i18n: (key: string) => Object.assign(document.createElement('span'), {textContent: key})
 }));
 
-function setup(mobile = false) {
+function setup(mobile = false, withDates = false) {
   const history = document.createElement('div');
   const make = (mid: number) => {
     const article = document.createElement('div');
@@ -29,14 +29,28 @@ function setup(mobile = false) {
   };
   const first = make(1);
   const second = make(2);
-  history.append(first.article, second.article);
+  const makeDate = (text: string, fake = false) => {
+    const date = document.createElement('div');
+    date.className = 'bubble is-date' + (fake ? ' is-fake' : '');
+    date.setAttribute('role', 'heading');
+    date.setAttribute('aria-level', '3');
+    date.textContent = text;
+    date.scrollIntoView = vi.fn();
+    return date;
+  };
+  const date1 = makeDate('Yesterday');
+  const date2 = makeDate('Today');
+  const fakeDate = makeDate('Today', true);
+  if(withDates) history.append(date1, first.article, date2, fakeDate, second.article);
+  else history.append(first.article, second.article);
   document.body.append(history);
   updateUnreadMessageHeading(second.article, true);
   const unread = second.article.querySelector<HTMLElement>('.message-a11y-unread')!;
   unread.scrollIntoView = vi.fn();
   const load = vi.fn();
-  const detach = attachMessageNavigation(history, mobile, load);
-  return {history, first, second, unread, load, detach, make};
+  const read = vi.fn();
+  const detach = attachMessageNavigation(history, mobile, load, read);
+  return {history, first, second, unread, load, detach, make, read, date1, date2, fakeDate};
 }
 
 const press = (target: HTMLElement, key: string, init: KeyboardEventInit = {}) => {
@@ -100,4 +114,48 @@ it('keeps the sender heading distinct from the message summary', () => {
   expect(first.article.getAttribute('aria-label')).toBe('Alice, updated text');
   expect(first.article.querySelector('[role="heading"]')?.textContent).toBe('Alice');
   detach();
+});
+
+
+it('navigates both date headings and unread separator; only actual message focus counts', () => {
+  const {first, second, unread, history, date1, date2, fakeDate, read, detach} = setup(false, true);
+  expect(messageNavigationStops(history)).toEqual([date1, first.article, date2, unread, second.article]);
+  expect(read).not.toHaveBeenCalled();
+  first.article.focus();
+  expect(read).toHaveBeenLastCalledWith(first.article);
+  expect(press(first.article, 'ArrowDown')).toBe(true);
+  expect(document.activeElement).toBe(date2);
+  expect(press(date2, 'ArrowDown')).toBe(true);
+  expect(document.activeElement).toBe(unread);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(press(unread, 'ArrowDown')).toBe(true);
+  expect(document.activeElement).toBe(second.article);
+  expect(read).toHaveBeenLastCalledWith(second.article);
+  expect(fakeDate.tabIndex).toBe(-1);
+  detach();
+});
+
+it('Home and End move to rendered boundaries without stealing keys from message controls', () => {
+  const {history, first, second, date1, load, read, detach} = setup(false, true);
+  history.tabIndex = 0;
+  history.focus();
+  expect(press(history, 'Home')).toBe(true);
+  expect(document.activeElement).toBe(date1);
+  expect(read).not.toHaveBeenCalled();
+  expect(press(date1, 'Home')).toBe(true);
+  expect(load).toHaveBeenCalledWith(true);
+  expect(press(date1, 'End')).toBe(true);
+  expect(document.activeElement).toBe(second.article);
+  expect(read).toHaveBeenLastCalledWith(second.article);
+  second.poll.focus();
+  expect(press(second.poll, 'Home')).toBe(false);
+  expect(press(second.poll, 'End')).toBe(false);
+  expect(press(first.article, 'Home', {ctrlKey: true})).toBe(false);
+  detach();
+});
+
+it('uses focus read tracking only for desktop accessibility mode, preserving mobile touch fallback', () => {
+  expect(usesFocusedHistoryReads(true, false)).toBe(true);
+  expect(usesFocusedHistoryReads(false, false)).toBe(false);
+  expect(usesFocusedHistoryReads(true, true)).toBe(false);
 });

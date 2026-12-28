@@ -11,7 +11,7 @@ import {logger} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import BubbleGroups, {BubbleGroup} from '@components/chat/bubbleGroups';
 import createDateBubble from '@components/chat/dateBubble';
-import {attachMessageNavigation, messageDeliveryState, setMessageHeading, updateUnreadMessageHeading} from '@components/chat/messageNavigation';
+import {attachMessageNavigation, messageDeliveryState, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
 import getPeerTitleText from '@components/wrappers/getPeerTitleText';
 import showDatePickerPopup from '@components/popups/datePicker';
 import confirmationPopup from '@components/confirmationPopup';
@@ -3200,6 +3200,7 @@ export default class ChatBubbles {
   };
 
   private unreadedObserverCallback = (entry: IntersectionObserverEntry) => {
+    if(usesFocusedHistoryReads(Modes.a11y, IS_MOBILE)) return;
     if(entry.isIntersecting) {
       const target = entry.target as HTMLElement;
       const mid = this.unreaded.get(target);
@@ -3210,6 +3211,7 @@ export default class ChatBubbles {
   };
 
   private unreadedContentObserverCallback = (entry: IntersectionObserverEntry) => {
+    if(usesFocusedHistoryReads(Modes.a11y, IS_MOBILE)) return;
     if(entry.isIntersecting) {
       const target = entry.target as HTMLElement;
       const mid = this.unreadedContent.get(target);
@@ -3800,6 +3802,29 @@ export default class ChatBubbles {
     return this.getRenderedHistory().length;
   }
 
+  /** Read the selected message, never its visible but unfocused neighbours. */
+  private onKeyboardMessageFocus(bubble: HTMLElement) {
+    if(!usesFocusedHistoryReads(Modes.a11y, IS_MOBILE) || !this.isHistoryRead() ||
+      this.chat.isCovered || this.isUnreadedChatChanged() || !this.chatInner.contains(bubble)) return;
+    const fullMid = getBubbleFullMid(bubble);
+    if(!fullMid || splitFullMid(fullMid).peerId !== this.chat.peerId || this.getBubble(fullMid) !== bubble) return;
+    const maxId = Number((bubble as any).maxBubbleMid ?? bubble.dataset.mid);
+    if(!Number.isSafeInteger(maxId) || maxId <= 0 || isEphemeralMessageId(maxId) ||
+      clearMessageId(maxId, false) !== maxId) return;
+
+    // Telegram's inbox cursor is cumulative. Focusing a later message confirms
+    // all earlier unread messages, but must not confirm messages after it.
+    if(Array.from(this.unreaded.values()).some((mid) => mid <= maxId)) {
+      this.unreadedSeen.add(maxId);
+      this.readUnreaded('history');
+    }
+    for(const [target, mid] of this.unreadedContent) {
+      if(target === bubble || bubble.contains(target)) {
+        this.onUnreadedInViewport('content', target, mid);
+      }
+    }
+  }
+
   private onUnreadedInViewport(type: 'history' | 'content', target: HTMLElement, mid: number) {
     if(this.chat.isCovered) return;
     let {unreadedSeen, unreadedObserverCallback, unreaded} = this;
@@ -3836,7 +3861,7 @@ export default class ChatBubbles {
       if(type === 'history') {
         let maxId = Math.max(...Array.from(this[unreadedSeenKey]));
 
-        if(this.scrollable.loadedAll.bottom) {
+        if(!usesFocusedHistoryReads(Modes.a11y, IS_MOBILE) && this.scrollable.loadedAll.bottom) {
           const rendered = this.getRenderedHistory('desc', true);
           const bubblesMaxId = rendered.length ? splitFullMid(rendered[0]).mid : -1;
           if(maxId >= bubblesMaxId) {
@@ -5295,7 +5320,7 @@ export default class ChatBubbles {
     this.scrollable.container.append(this.paddingTop, this.chatInner, this.paddingBottom);
 
     if(Modes.a11y) {
-      this.detachMessageNavigation = attachMessageNavigation(this.scrollable.container, IS_MOBILE, (up) => this.loadMoreHistory(up));
+      this.detachMessageNavigation = attachMessageNavigation(this.scrollable.container, IS_MOBILE, (up) => this.loadMoreHistory(up), (bubble) => this.onKeyboardMessageFocus(bubble));
     }
     this.scrollable.onAdditionalScroll = this.onScroll;
     this.scrollable.onScrolledTop = () => this.loadMoreHistory(true);
@@ -7419,6 +7444,7 @@ export default class ChatBubbles {
   }
 
   public onScrolledAllDown() {
+    if(usesFocusedHistoryReads(Modes.a11y, IS_MOBILE)) return;
     if(this.isHistoryRead()) {
       const {peerId, threadId, monoforumThreadId} = this.chat;
       const historyMaxId = this.chat.getHistoryMaxId();

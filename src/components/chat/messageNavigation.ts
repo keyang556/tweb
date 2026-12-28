@@ -3,12 +3,18 @@ import I18n, {i18n} from '@lib/langPack';
 
 const articleSelector = '.bubble[role="article"][data-mid]:not(.is-date):not(.is-sponsored)';
 const unreadSelector = '.message-a11y-unread';
+const dateSelector = '.bubble.is-date:not(.is-fake)[role="heading"]';
+const stopSelector = [articleSelector, unreadSelector, dateSelector].join(',');
+
+/** Touch screen reader gestures do not reliably dispatch DOM focus on mobile. */
+export const usesFocusedHistoryReads = (a11y: boolean, mobile: boolean) => a11y && !mobile;
 
 export function messageNavigationStops(history: HTMLElement): HTMLElement[] {
-  return Array.from(history.querySelectorAll<HTMLElement>(articleSelector)).flatMap((article) => {
-    if(article.closest('[hidden], [inert], [aria-hidden="true"]')) return [];
-    const unread = article.querySelector<HTMLElement>(':scope > ' + unreadSelector);
-    return unread ? [unread, article] : [article];
+  return Array.from(history.querySelectorAll<HTMLElement>(articleSelector + ',' + dateSelector)).flatMap((element) => {
+    if(element.closest('[hidden], [inert], [aria-hidden="true"]')) return [];
+    if(element.matches(dateSelector)) return [element];
+    const unread = element.querySelector<HTMLElement>(':scope > ' + unreadSelector);
+    return unread && !unread.closest('[hidden], [inert], [aria-hidden="true"]') ? [unread, element] : [element];
   });
 }
 
@@ -45,8 +51,8 @@ function focusStop(stop: HTMLElement) {
   stop.scrollIntoView({block: 'nearest', inline: 'nearest'});
 }
 
-/** Own unmodified vertical arrows only when a message or the unread delimiter has focus. */
-export function attachMessageNavigation(history: HTMLElement, mobile: boolean, loadMore: (up: boolean) => void) {
+/** Own unmodified navigation keys only on history, message or delimiter focus. */
+export function attachMessageNavigation(history: HTMLElement, mobile: boolean, loadMore: (up: boolean) => void, onMessageFocus: (article: HTMLElement) => void = () => {}) {
   let selected: HTMLElement | undefined;
   let focusedArticle: HTMLElement | undefined;
   let pending: {from: HTMLElement, direction: number, requested: number} | undefined;
@@ -67,15 +73,18 @@ export function attachMessageNavigation(history: HTMLElement, mobile: boolean, l
         focusStop(replacement);
       }
     }
-    if(!selected || !articles.includes(selected)) {
+    if(!selected || !stops.includes(selected)) {
       const unread = stops.find((el) => el.matches(unreadSelector));
-      selected = unread?.closest<HTMLElement>(articleSelector) || articles[articles.length - 1];
+      selected = unread || articles[articles.length - 1] || stops[stops.length - 1];
+    }
+    for(const stop of stops) {
+      if(stop.matches(articleSelector)) continue;
+      const tabIndex = mobile || stop === selected ? 0 : -1;
+      if(stop.getAttribute('tabindex') !== String(tabIndex)) stop.tabIndex = tabIndex;
     }
     for(const article of articles) {
       const active = mobile || article === selected;
       if(article.getAttribute('tabindex') !== String(active ? 0 : -1)) article.tabIndex = active ? 0 : -1;
-      const delimiter = article.querySelector<HTMLElement>(':scope > ' + unreadSelector);
-      if(delimiter && delimiter.tabIndex !== -1) delimiter.tabIndex = -1;
       // Preserve native poll roving tabindex and other controls' original semantics.
       if(mobile) continue;
       for(const control of controls(article)) {
@@ -103,25 +112,46 @@ export function attachMessageNavigation(history: HTMLElement, mobile: boolean, l
 
   const focus = (event: FocusEvent) => {
     const target = event.target as HTMLElement;
+    const delimiter = target.closest<HTMLElement>(dateSelector + ',' + unreadSelector);
     const article = target.closest<HTMLElement>(articleSelector);
-    if(article && history.contains(article)) {
+    if(delimiter && history.contains(delimiter)) {
+      selected = delimiter;
+      focusedArticle = undefined;
+      sync();
+    } else if(article && history.contains(article)) {
       selected = article;
       focusedArticle = target === article ? article : undefined;
       sync();
+      onMessageFocus(article);
     }
     if(pending && pending.from !== target) pending = undefined;
   };
 
   const keydown = (event: KeyboardEvent) => {
     if(event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-      isImeKeyEvent(event) || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      isImeKeyEvent(event) || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
     const target = event.target as HTMLElement;
-    if(!target.matches(articleSelector + ',' + unreadSelector)) return;
+    if(target !== history && !target.matches(stopSelector)) return;
     if(history.ownerDocument.getSelection()?.isCollapsed === false) return;
     event.preventDefault();
     event.stopPropagation();
     const stops = messageNavigationStops(history);
-    const direction = event.key === 'ArrowUp' ? -1 : 1;
+    const direction = event.key === 'ArrowUp' || event.key === 'Home' ? -1 : 1;
+    if(!stops.length) return;
+    if(event.key === 'Home' || event.key === 'End') {
+      const boundary = stops[direction < 0 ? 0 : stops.length - 1];
+      if(boundary !== target) {
+        pending = undefined;
+        focusStop(boundary);
+        return;
+      }
+      // Repeated Home/End at a rendered boundary requests the adjacent page,
+      // rather than loading an unbounded history just to find its end.
+    } else if(target === history) {
+      pending = undefined;
+      focusStop(selected && stops.includes(selected) ? selected : stops[direction < 0 ? stops.length - 1 : 0]);
+      return;
+    }
     const index = stops.indexOf(target);
     if(index < 0) return;
     const next = stops[index + direction];

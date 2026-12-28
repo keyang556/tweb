@@ -13,12 +13,18 @@ With Keyboard and Screen Reader Support enabled:
 
 - The history retains native article semantics, with level-four sender headings,
   level-three date/unread headings, and an accessible message summary.
-- Up/Down on a focused message or unread delimiter moves one whole message at a
-  time; the normal history loader handles a page boundary. Modified arrows,
+- Up/Down on history, message, date or unread delimiter moves through the real
+  date headings, unread separator, and whole messages in order. Home/End goes to
+  the first/last rendered stop; repeated presses at the boundary use the normal
+  history loader (no unbounded history fetch). Modified arrows,
   input methods, selection, poll controls and other nested controls retain
   their existing behavior.
-- On desktops only the active message and its original controls are in the
+- On desktops only the active stop and that message's original controls are in the
   sequential tab order. Mobile keeps all independent controls in the tab order.
+- Desktop accessibility mode advances Telegram's cumulative inbox read cursor
+  only through a focused message, not through other visible messages or a date/
+  unread separator. Mention/reaction reads follow that message too. Mobile retains
+  the viewport fallback because touch screen reader focus is not reliably DOM focus.
 - Current message content precedes the original reply preview. File size,
   transfer state, pinned/edited state and delivery state are included where
   available. File progress announcements are limited to the focused transfer.

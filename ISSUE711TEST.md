@@ -27,7 +27,10 @@ With Keyboard and Screen Reader Support enabled:
   the viewport fallback because touch screen reader focus is not reliably DOM focus.
 - Current message content precedes the original reply preview. File size,
   transfer state, pinned/edited state and delivery state are included where
-  available. File progress announcements are limited to the focused transfer.
+  available. Reaction emoji and counts are appended to the message summary,
+  updated when reactions change, with custom emoji alternatives and paid-star
+  counts. Reaction operations remain in the existing UI; no extra tab stops.
+  File progress announcements are limited to the focused transfer.
 - Rich message structure and original native poll/attachment controls remain.
   No new message transport, network calls for downloading files, or UI mode is
   introduced. With the accessibility layer off, message navigation is unchanged.

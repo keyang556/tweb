@@ -5986,6 +5986,7 @@ const lang = {
   'AccDescr.MessageSent': 'Sent',
   'AccDescr.MessageRead': 'Read',
   'AccDescr.MessagePinned': 'Pinned message',
+  'AccDescr.CustomEmojiReaction': 'Custom emoji reaction',
   'AccDescr.FileNotDownloaded': 'Not downloaded',
   'AccDescr.FileDownloading': 'Downloading',
   'AccDescr.FileDownloadingProgress': 'Downloading %1$d%%, %2$s of %3$s',

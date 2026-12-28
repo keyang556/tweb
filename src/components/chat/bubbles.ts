@@ -11,7 +11,7 @@ import {logger} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import BubbleGroups, {BubbleGroup} from '@components/chat/bubbleGroups';
 import createDateBubble from '@components/chat/dateBubble';
-import {attachMessageNavigation, messageDeliveryState, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
+import {attachMessageNavigation, messageDeliveryState, messageReactionCounts, messageReactionSummary, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
 import getPeerTitleText from '@components/wrappers/getPeerTitleText';
 import showDatePickerPopup from '@components/popups/datePicker';
 import confirmationPopup from '@components/confirmationPopup';
@@ -1689,10 +1689,14 @@ export default class ChatBubbles {
                 }
               }
             } else if(!message.reactions || !message.reactions.results.length) {
+              if(Modes.a11y) this.accessibleMessageRefresh.get(bubble)?.();
               return;
             } else {
               this.appendReactionsElementToBubble(bubble, message, message, changedResults, undefined, waitPromise);
             }
+
+            // Labels follow server/live reaction updates, including removal of the last reaction.
+            if(Modes.a11y) this.accessibleMessageRefresh.get(bubble)?.();
 
             if(unreadReactions) {
               this.setUnreadObserver('content', bubble, message.mid);
@@ -8390,8 +8394,25 @@ export default class ChatBubbles {
     let revision = 0;
     if(!middleware()) return;
     const title = sender || I18n.format('AccDescr.Message', true);
+    const customReactionNames = new Map<DocId, string | undefined>();
     const refresh = () => {
       if(!middleware()) return;
+      const reactions = messageReactionCounts(bubble);
+      for(const {reaction, count} of reactions) {
+        if(count <= 0 || reaction._ !== 'reactionCustomEmoji' || customReactionNames.has(reaction.document_id)) continue;
+        const id = reaction.document_id;
+        customReactionNames.set(id, undefined);
+        // The same manager caches and deduplicates the document used by the visual reaction renderer.
+        void Promise.resolve(managers.appEmojiManager.getCustomEmojiDocument(id)).then((doc) => {
+          if(!middleware()) return;
+          const attribute = doc?.attributes.find((attr): attr is DocumentAttribute.documentAttributeCustomEmoji =>
+            attr._ === 'documentAttributeCustomEmoji');
+          if(attribute?.alt) {
+            customReactionNames.set(id, attribute.alt);
+            refresh();
+          }
+        }, noop);
+      }
       const reply = bubble.querySelector<HTMLElement>('.reply');
       const recipient = reply?.querySelector('.reply-title')?.textContent?.trim();
       // The rendered reply may be a spoiler, or the original may be unloaded.
@@ -8416,7 +8437,8 @@ export default class ChatBubbles {
         current._ === 'message' && current.pFlags.pinned && I18n.format('AccDescr.MessagePinned', true),
         current._ === 'message' && current.edit_date && !current.pFlags.edit_hide && I18n.format('EditedMessage', true),
         current.date > 0 && formatFullSentTime(current.date).textContent,
-        messageDeliveryState(bubble)
+        messageDeliveryState(bubble),
+        messageReactionSummary(reactions, (id) => customReactionNames.get(id))
       ].filter(Boolean).join(', ');
       setMessageHeading(bubble, title, summary);
     };

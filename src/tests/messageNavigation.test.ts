@@ -1,9 +1,9 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, expect, it, vi} from 'vitest';
-import {attachMessageNavigation, messageNavigationStops, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
+import {attachMessageNavigation, messageNavigationStops, messageReactionCounts, messageReactionSummary, setMessageHeading, updateUnreadMessageHeading, usesFocusedHistoryReads} from '@components/chat/messageNavigation';
 
 vi.mock('@lib/langPack', () => ({
-  default: {format: (key: string) => key},
+  default: {format: (key: string, _plain: boolean, args?: string[]) => key === 'ReactionsTooltip' ? 'Reactions: ' + args?.[0] : key},
   i18n: (key: string) => Object.assign(document.createElement('span'), {textContent: key})
 }));
 
@@ -158,4 +158,36 @@ it('uses focus read tracking only for desktop accessibility mode, preserving mob
   expect(usesFocusedHistoryReads(true, false)).toBe(true);
   expect(usesFocusedHistoryReads(false, false)).toBe(false);
   expect(usesFocusedHistoryReads(true, true)).toBe(false);
+});
+
+
+it('reads actual reaction counts, without adding independent arrow stops or synthetic paid reactions', () => {
+  const {history, first, second, unread, detach} = setup();
+  let counts: ReturnType<typeof messageReactionCounts> = [
+    {_: 'reactionCount', reaction: {_: 'reactionEmoji', emoticon: '👍'}, count: 3},
+    {_: 'reactionCount', reaction: {_: 'reactionEmoji', emoticon: '❤️'}, count: 1}
+  ];
+  const row = Object.assign(document.createElement('reactions-element'), {
+    getContext: () => ({reactions: {results: counts}})
+  });
+  first.article.append(row);
+  expect(messageReactionSummary(messageReactionCounts(first.article))).toBe('Reactions: 👍 3, ❤️ 1');
+  expect(messageNavigationStops(history)).toEqual([first.article, unread, second.article]);
+  expect(row.tabIndex).toBe(-1);
+  counts = [{_: 'reactionCount', reaction: {_: 'reactionEmoji', emoticon: '👍'}, count: 4}];
+  expect(messageReactionSummary(messageReactionCounts(first.article))).toBe('Reactions: 👍 4');
+  row.remove();
+  expect(messageReactionSummary(messageReactionCounts(first.article))).toBe('');
+  detach();
+});
+
+it('announces custom emoji and paid-star alternatives, excluding zero-count offers', () => {
+  const counts: ReturnType<typeof messageReactionCounts> = [
+    {_: 'reactionCount', reaction: {_: 'reactionPaid'}, count: 0},
+    {_: 'reactionCount', reaction: {_: 'reactionCustomEmoji', document_id: '12' as DocId}, count: 2},
+    {_: 'reactionCount', reaction: {_: 'reactionPaid'}, count: 7}
+  ];
+  expect(messageReactionSummary(counts)).toBe('Reactions: AccDescr.CustomEmojiReaction 2, StarsReactionTitle 7');
+  expect(messageReactionSummary(counts, () => '🎉')).toBe('Reactions: 🎉 2, StarsReactionTitle 7');
+  expect(messageReactionSummary([counts[0]])).toBe('');
 });

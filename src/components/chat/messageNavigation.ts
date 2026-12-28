@@ -1,5 +1,7 @@
 import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import I18n, {i18n} from '@lib/langPack';
+import type {ReactionCount} from '@layer';
+import type ReactionsElement from '@components/chat/reactions';
 
 const articleSelector = '.bubble[role="article"][data-mid]:not(.is-date):not(.is-sponsored)';
 const unreadSelector = '.message-a11y-unread';
@@ -44,6 +46,26 @@ export function setMessageHeading(article: HTMLElement, title: string, summary: 
   }
   heading.textContent = title;
   article.setAttribute('aria-label', summary);
+}
+
+/** Read the mounted message's authoritative reaction results, not visual counters,
+ * avatar stacks, or synthetic zero-count paid-reaction buttons. The row owns
+ * the correct message context even for grouped media and live updates. */
+export function messageReactionCounts(article: HTMLElement): ReactionCount[] {
+  const row = Array.from(article.querySelectorAll<ReactionsElement>('reactions-element')).find((element) =>
+    element.closest('.bubble') === article && !element.closest('.reply') && element.getContext?.());
+  return row?.getContext()?.reactions?.results || [];
+}
+
+export function messageReactionSummary(counts: ReactionCount[], customEmojiName: (id: DocId) => string | undefined = () => undefined) {
+  const parts = counts.filter(({count}) => count > 0).map(({reaction, count}) => {
+    const name = reaction._ === 'reactionEmoji' ? reaction.emoticon :
+      reaction._ === 'reactionPaid' ? I18n.format('StarsReactionTitle', true) :
+      reaction._ === 'reactionCustomEmoji' ?
+        customEmojiName(reaction.document_id) || I18n.format('AccDescr.CustomEmojiReaction', true) : '';
+    return name ? name + ' ' + count : '';
+  }).filter(Boolean);
+  return parts.length ? I18n.format('ReactionsTooltip', true, [parts.join(', ')]) : '';
 }
 
 function focusStop(stop: HTMLElement) {

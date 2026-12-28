@@ -33,6 +33,10 @@ With Keyboard and Screen Reader Support enabled:
   File summaries use the exact total size, not hidden layout placeholders.
   Transfer completion is distinguished from browser cache availability for
   large files; progress announcements are limited to the focused transfer.
+- Stage-one metadata includes duration and played status for voice/round video,
+  expanded transcription, poll type/status/voter count (never reveal hidden
+  results), album counts, member tags, via-bot, views/replies/forwards, author
+  signature, scheduled state and spoiler hints. Keyboard operations are unchanged.
 - Rich message structure and original native poll/attachment controls remain.
   No new message transport, network calls for downloading files, or UI mode is
   introduced. With the accessibility layer off, message navigation is unchanged.
@@ -41,7 +45,7 @@ With Keyboard and Screen Reader Support enabled:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec vitest run src/tests/messageNavigation.test.ts src/tests/keyboardFocusGuard.test.ts
+pnpm exec vitest run src/tests/messageNavigation.test.ts src/tests/messageAccessibilityDetails.test.ts src/tests/keyboardFocusGuard.test.ts src/tests/chatBubblesNavigation.test.ts
 pnpm exec tsc --noEmit
 pnpm run generate-changelog
 pnpm exec vite build

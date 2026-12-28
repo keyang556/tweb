@@ -259,7 +259,8 @@ import OutgoingGradientUnion from '@components/chat/outgoingGradientUnion';
 import {ChecklistBubble} from '@components/chat/bubbles/checklist';
 import {getRestrictionReason} from '@helpers/restrictions';
 import isPeerSensitive from '@helpers/isPeerSensitive';
-import {isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
+import {getMessageRestrictionReason, isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
+import {accessibleMessageDetails, accessibleMessageCounters, accessibleScheduledDate, visibleVoiceTranscript, type AccessiblePollSnapshot} from '@components/chat/messageAccessibilityDetails';
 import {getPriceChangedActionMessageLangParams} from '@lib/lang';
 import addSuggestedPostServiceMessage, {checkIfNotMePosted} from '@components/chat/bubbleParts/suggestPostServiceMessage';
 import addSuggestedPostReplyMarkup, {canHaveSuggestedPostReplyMarkup} from '@components/chat/bubbleParts/suggestedPostReplyMarkup';
@@ -2679,11 +2680,15 @@ export default class ChatBubbles {
         const bubble = this.getBubble(peerId, mid);
         const str = formatNumber(views, 1);
         const postViewsElements = bubble ? Array.from(bubble.querySelectorAll<HTMLElement>('.post-views')) : [];
-        if(!postViewsElements.some((postViews) => postViews.textContent !== str)) continue;
+        if(!postViewsElements.some((postViews) => postViews.textContent !== str)) {
+          if(bubble && Modes.a11y) this.accessibleMessageRefresh.get(bubble)?.();
+          continue;
+        }
 
         // Resolve the views elements inside the batch because an edit earlier in that batch can rebuild the time.
         this.modifyBubble(() => {
           bubble.querySelectorAll<HTMLElement>('.post-views').forEach((postViews) => postViews.textContent = str);
+          if(Modes.a11y) this.accessibleMessageRefresh.get(bubble)?.();
         }, bubble, 'meta');
       }
     });
@@ -4914,7 +4919,10 @@ export default class ChatBubbles {
     if(this.peerId !== message.peerId || !this.isOfShownStore(message)) return;
     const bubble = this.getBubble(makeFullMid(message));
     if(!bubble || !message.replies) return;
-    this.modifyBubble(() => this.setBubbleRepliesCount(bubble, message.replies!.replies), bubble, 'meta');
+    this.modifyBubble(() => {
+      this.setBubbleRepliesCount(bubble, message.replies!.replies);
+      if(Modes.a11y) this.accessibleMessageRefresh.get(bubble)?.();
+    }, bubble, 'meta');
   }
 
   private onGroupedEdit({peerId, messages, deletedMids}: BroadcastEvents['grouped_edit']) {
@@ -8392,11 +8400,14 @@ export default class ChatBubbles {
       withoutMediaType: !!bubble.querySelector('.document') && message._ === 'message' && !!message.message});
     let current = message;
     let revision = 0;
+    let pollSnapshot: AccessiblePollSnapshot | undefined;
     if(!middleware()) return;
     const title = sender || I18n.format('AccDescr.Message', true);
     const customReactionNames = new Map<DocId, string | undefined>();
     const refresh = () => {
       if(!middleware()) return;
+      const latest = this.isOfShownStore(current as Message.message) ? this.getMessageAsItIsNow(current) : current;
+      const detailed = latest._ === 'message' && !getMessageRestrictionReason(latest) ? latest : undefined;
       const reactions = messageReactionCounts(bubble);
       for(const {reaction, count} of reactions) {
         if(count <= 0 || reaction._ !== 'reactionCustomEmoji' || customReactionNames.has(reaction.document_id)) continue;
@@ -8422,17 +8433,47 @@ export default class ChatBubbles {
       const attachments = Array.from(bubble.querySelectorAll<HTMLElement>('.document'))
       .filter((el) => !el.closest('.reply')).map(documentMessageSummary);
       const forwarded = bubble.classList.contains('forwarded') && bubble.querySelector('.name')?.textContent?.trim();
+      const via = !forwarded && bubble.querySelector('.name .is-via')?.textContent?.trim();
+      const rank = detailed && this.canShowRanks ? this.getMessageRank(detailed) : undefined;
+      const rankTag = rank && (rank.rank === 1 ? I18n.format('Chat.OwnerBadge', true) :
+        rank.rank === 2 ? I18n.format('ChatAdmin', true) :
+          typeof rank.rank === 'string' && rank.rank ?
+            I18n.format(rank.role === 'owner' || rank.role === 'admin' ? 'AccDescr.WithAdminTag' : 'AccDescr.WithMemberTag', true, [rank.rank]) : '');
+      const rankRole = rank && typeof rank.rank === 'string' &&
+        (rank.role === 'owner' ? I18n.format('Chat.OwnerBadge', true) :
+          rank.role === 'admin' ? I18n.format('ChatAdmin', true) : '');
+      const grouped = detailed?.grouped_id && ((bubble as BubbleElementAddons).groupedLength || 0) > 1 ?
+        apiManagerProxy.getMessagesByGroupedId(detailed.grouped_id).filter((m) => !!m && m._ === 'message' && !getMessageRestrictionReason(m)) : undefined;
+      const mediaElement = Array.from(bubble.querySelectorAll<HTMLElement>('.audio[data-mid], .media-round[data-mid]')).find((el) => !el.closest('.reply'));
+      const mediaUnread = mediaElement ? mediaElement.classList.contains('is-unread') : undefined;
+      const details = detailed ? accessibleMessageDetails(detailed, {
+        poll: pollSnapshot?.poll.id === (detailed.media?._ === 'messageMediaPoll' ? detailed.media.poll.id : undefined) ? pollSnapshot : undefined,
+        grouped,
+        transcript: visibleVoiceTranscript(bubble),
+        mediaUnread,
+        sensitive: isMessageSensitive(detailed)
+      }) : [];
+      const delivery = messageDeliveryState(bubble);
+      const scheduled = latest._ === 'message' && latest.pFlags.is_scheduled;
+      const date = latest.date > 0 && latest.date !== SEND_WHEN_ONLINE_TIMESTAMP ? formatFullSentTime(latest.date).textContent : '';
       const summary = [
         title,
+        rankRole,
+        rankTag,
+        via,
         forwarded,
         recipient && I18n.format('ReplyTo', true, [recipient]),
         ...attachments,
         attachments.length && current._ === 'message' && !current.message ? '' : body,
+        ...details,
         originalText && I18n.format('AccDescr.OriginalMessage', true, [originalText]),
-        current._ === 'message' && current.pFlags.pinned && I18n.format('AccDescr.MessagePinned', true),
-        current._ === 'message' && current.edit_date && !current.pFlags.edit_hide && I18n.format('EditedMessage', true),
-        current.date > 0 && formatFullSentTime(current.date).textContent,
-        messageDeliveryState(bubble),
+        latest._ === 'message' && latest.pFlags.pinned && I18n.format('AccDescr.MessagePinned', true),
+        latest._ === 'message' && latest.edit_date && !latest.pFlags.edit_hide && I18n.format('EditedMessage', true),
+        latest._ === 'message' ? accessibleScheduledDate(latest, date) : date,
+        (!scheduled || bubble.classList.contains('is-sending') || bubble.classList.contains('is-error')) && delivery,
+        !scheduled && latest.pFlags.out && latest._ === 'message' && !latest.pFlags.post &&
+          latest.peerId !== rootScope.myId && bubble.classList.contains('is-sent') && I18n.format('AccDescr.MessageUnread', true),
+        ...(detailed ? accessibleMessageCounters(detailed) : []),
         messageReactionSummary(reactions, (id) => customReactionNames.get(id))
       ].filter(Boolean).join(', ');
       setMessageHeading(bubble, title, summary);
@@ -8445,6 +8486,9 @@ export default class ChatBubbles {
       }
       const version = ++revision;
       current = updated;
+      if(updated._ === 'message' && updated.media?._ === 'messageMediaPoll') {
+        pollSnapshot = {poll: updated.media.poll, results: updated.media.results};
+      }
       void wrapMessageForReply({message: updated, plain: true, fullText: true, managers,
         withoutMediaType: !!bubble.querySelector('.document') && updated._ === 'message' && !!updated.message})
       .then((result) => {
@@ -8458,7 +8502,40 @@ export default class ChatBubbles {
     };
     bubble.addEventListener('focusin', onFocus);
     bubble.addEventListener(DOCUMENT_A11Y_STATE_EVENT, refresh);
+
+    // Poll changes update their independent store, not necessarily the history message.
+    const onPollUpdate = ({poll, results}: BroadcastEvents['poll_update']) => {
+      if(current._ !== 'message' || current.media?._ !== 'messageMediaPoll' || current.media.poll.id !== poll.id) return;
+      pollSnapshot = {poll, results};
+      this.accessibleMessageRefresh.get(bubble)?.({...current, media: {...current.media, poll, results}});
+    };
+    if(message._ === 'message' && message.media?._ === 'messageMediaPoll') {
+      rootScope.addEventListener('poll_update', onPollUpdate);
+      middleware.onClean(() => rootScope.removeEventListener('poll_update', onPollUpdate));
+    }
+
+    // Transcription expansion/completion and played status are rendered by the
+    // audio/round widget. Update the name without a live announcement.
+    let mediaObserver: MutationObserver | undefined;
+    if(bubble.querySelector('.audio, .media-round')) {
+      const transcriptSelector = '.audio-transcribed-text';
+      const hasTranscript = (node: Node) => node instanceof Element &&
+        (node.matches(transcriptSelector) || !!node.querySelector(transcriptSelector));
+      mediaObserver = new MutationObserver((records) => {
+        if(records.some((record) => {
+          const element = record.target instanceof Element ? record.target : record.target.parentElement;
+          if(element?.closest(transcriptSelector)) return true;
+          if(record.type === 'attributes' && record.attributeName === 'class' && element?.matches('.audio, .media-round')) {
+            return element.classList.contains('is-unread') !== (record.oldValue || '').split(/\s+/).includes('is-unread');
+          }
+          return Array.from(record.addedNodes).some(hasTranscript) || Array.from(record.removedNodes).some(hasTranscript);
+        })) refresh();
+      });
+      mediaObserver.observe(bubble, {childList: true, subtree: true, characterData: true, attributes: true,
+        attributeOldValue: true, attributeFilter: ['class', 'aria-busy']});
+    }
     middleware.onClean(() => {
+      mediaObserver?.disconnect();
       bubble.removeEventListener('focusin', onFocus);
       bubble.removeEventListener(DOCUMENT_A11Y_STATE_EVENT, refresh);
       this.accessibleMessageRefresh.delete(bubble);
@@ -12601,6 +12678,7 @@ export default class ChatBubbles {
         } else {
           const processRank = () => {
             this.wrapTitleAndRank(firstElement, message as Message.message, this.getMessageRank(message as Message.message));
+            if(Modes.a11y) this.accessibleMessageRefresh.get(bubble)?.();
           };
 
           const {fromId} = message, rankRenderers = this.rankRenderers;

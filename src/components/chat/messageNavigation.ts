@@ -44,8 +44,8 @@ export function setMessageHeading(article: HTMLElement, title: string, summary: 
     heading.setAttribute('aria-level', '4');
     article.append(heading);
   }
-  heading.textContent = title;
-  article.setAttribute('aria-label', summary);
+  if(heading.textContent !== title) heading.textContent = title;
+  if(article.getAttribute('aria-label') !== summary) article.setAttribute('aria-label', summary);
 }
 
 /** Read the mounted message's authoritative reaction results, not visual counters,

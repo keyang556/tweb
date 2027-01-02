@@ -16,6 +16,7 @@ import {createRoot} from 'solid-js';
 import usePeerTranslation from '@hooks/usePeerTranslation';
 import getSelectionElementFromTarget from '@components/chat/getSelectionElementFromTarget';
 import attachMessageTap from '@components/chat/messageTap';
+import {mobileMessageHoldAction} from '@components/chat/mobileMessageActions';
 import getBubbleFullMid from '@components/chat/getBubbleFullMid';
 import {canReactToMessage, getQuickReaction, QuickReaction} from '@components/chat/quickReaction';
 import {isRichMessageActionTarget} from '@components/chat/bubbles/richMessageTargets';
@@ -340,6 +341,16 @@ export default class ChatContextMenu {
     this.attachListenerSetter.removeAll();
 
     if(IS_TOUCH_SUPPORTED) {
+      // Browsers can turn a physical hold or a screen-reader long-click into
+      // a native contextmenu event. The touch timer and that event must not
+      // open two menus for the same message.
+      let lastMobileHold: {trigger: HTMLElement, at: number} | undefined;
+      const openMobileHold = (e: MouseEvent | TouchEvent, trigger: HTMLElement) => {
+        const now = Date.now();
+        if(lastMobileHold?.trigger === trigger && now - lastMobileHold.at < 750) return;
+        lastMobileHold = {trigger, at: now};
+        this.onContextMenu(e);
+      };
       // the synthetic mousedown never reaches this container for reaction taps: capture touchstart so a real hold still opens the reaction menu
       attachContextMenuListener({
         element,
@@ -349,11 +360,13 @@ export default class ChatContextMenu {
             if(!this.chat.selection.isSelecting) this.onContextMenu(e);
             return;
           }
+          const mobileAction = Modes.a11y && e.target && !isRichMessageActionTarget(e.target) && mobileMessageHoldAction(e.target);
           if(
             !this.chat.selection.isSelecting &&
-            (e.target as HTMLElement).closest('reaction-element')
+            (mobileAction || (e.target as HTMLElement).closest('reaction-element'))
           ) {
-            this.onContextMenu(e);
+            if(mobileAction) openMobileHold(e, mobileAction);
+            else this.onContextMenu(e);
             const options = {
               capture: true,
               once: true
@@ -373,6 +386,16 @@ export default class ChatContextMenu {
         listenerSetter: this.attachListenerSetter,
         listenerOptions: {capture: true}
       });
+
+      if(Modes.a11y) this.attachListenerSetter.add(element)('contextmenu', (e) => {
+        if(!e.isTrusted || e.defaultPrevented || this.chat.selection.isSelecting || !e.target ||
+          isRichMessageActionTarget(e.target)) return;
+        const trigger = mobileMessageHoldAction(e.target);
+        if(!trigger) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openMobileHold(e, trigger);
+      }, {capture: true});
 
       attachMessageTap({
         element,
@@ -726,6 +749,9 @@ export default class ChatContextMenu {
       activeElement && this.chat.bubbles.toggleActiveBubble(activeElement, true);
       const releaseLinkPlate = e.target ? holdLinkPlate(e.target) : undefined;
 
+      // Restore the same message (or its existing file control) on close,
+      // even when a touch screen reader did not set DOM focus before activation.
+      const actionTrigger = Modes.a11y && mobileMessageHoldAction(e.target);
       contextMenuController.openBtnMenu(element, () => {
         reactionsCallbacks?.onClose();
         cleanupHighlight?.();
@@ -745,7 +771,8 @@ export default class ChatContextMenu {
         setTimeout(() => {
           destroy();
         }, 300);
-      }, Modes.a11y ? (e.target as HTMLElement).closest<HTMLElement>('[tabindex], button, a[href]') || bubble || undefined : undefined);
+      }, Modes.a11y ? actionTrigger || (e.target as HTMLElement).closest<HTMLElement>('[tabindex], button, a[href]') || bubble || undefined : undefined,
+      actionTrigger ? true : undefined);
 
       reactionsCallbacks?.onAfterInit();
     };

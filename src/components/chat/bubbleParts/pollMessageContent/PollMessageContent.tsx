@@ -15,6 +15,7 @@ import PhotoTsx from '@components/wrappers/photoTsx';
 import VideoTsx from '@components/wrappers/videoTsx';
 import Modes from '@config/modes';
 import lastItem from '@helpers/array/lastItem';
+import {publishDisplayedTranslation} from '@components/chat/messageAccessibilityTranslation';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import {keepMe} from '@helpers/keepMe';
 import mediaSizes from '@helpers/mediaSizes';
@@ -118,6 +119,7 @@ export const PollMessageContent =
     const {maxOptionLength} = useCreatePollLimits();
     const middleware = createMiddleware().get();
     const questionId = createUniqueId();
+    const pollTypeId = createUniqueId();
 
     const [explanationToggled, setExplanationToggled] = createSignal(false);
     // Keep pending choices by option bytes because live deletions can shift their row indices.
@@ -594,6 +596,7 @@ export const PollMessageContent =
             <TranslatableMessageTsx
               peerId={props.peerId}
               textWithEntities={{_: 'textWithEntities', text: descriptionText(), entities: unwrap(descriptionEntities()) ?? []}}
+              onDisplayedTranslation={Modes.a11y ? (element, text) => publishDisplayedTranslation(element, text, 'pollDescription') : undefined}
               richTextOptions={{middleware: createMiddleware().get(), loadPromises: unwrap(props.loadPromises)}}
             />
           </div>
@@ -604,11 +607,16 @@ export const PollMessageContent =
               <TranslatableMessageTsx
                 peerId={props.peerId}
                 textWithEntities={unwrap(question())}
+                onDisplayedTranslation={Modes.a11y ? (element, text) => publishDisplayedTranslation(element, text, 'pollQuestion') : undefined}
                 richTextOptions={{middleware, loadPromises: unwrap(props.loadPromises)}}
               />
             </div>
             <div class={styles.headerSubtitle}>
-              <PollType closed={closed()} hasCorrectAnswer={hasCorrectAnswer()} showWhoVoted={showWhoVoted()} />
+              <Show when={Modes.a11y} fallback={<PollType closed={closed()} hasCorrectAnswer={hasCorrectAnswer()} showWhoVoted={showWhoVoted()} />}>
+                <span id={pollTypeId}>
+                  <PollType closed={closed()} hasCorrectAnswer={hasCorrectAnswer()} showWhoVoted={showWhoVoted()} />
+                </span>
+              </Show>
               <Transition name='fade-2'>
                 <Show when={isShowingResult() && recentVoters().length > 0}>
                   <AvatarGroup peerIds={recentVoters()} />
@@ -635,7 +643,7 @@ export const PollMessageContent =
           />
         </Show>
 
-        <div ref={answersElement} role={allowMultipleAnswers() ? 'group' : 'radiogroup'} aria-labelledby={questionId} onKeyDown={moveFocusBetweenAnswers}>
+        <div ref={answersElement} role={allowMultipleAnswers() ? 'group' : 'radiogroup'} aria-labelledby={questionId} aria-describedby={Modes.a11y ? pollTypeId : undefined} onKeyDown={moveFocusBetweenAnswers}>
           <TransitionGroup name='fade-2' moveClass='t-move'>
             <For each={pollOptions}>
               {(option, index) => {
@@ -700,6 +708,7 @@ export const PollMessageContent =
             role={willFooterBeClickable() ? 'button' : undefined}
             // * -1 while it is not a button: it keeps the focus it holds until the focus is moved on
             tabIndex={Modes.a11y ? (willFooterBeClickable() ? 0 : -1) : undefined}
+            data-message-a11y-tabindex={Modes.a11y ? (willFooterBeClickable() ? 0 : -1) : undefined}
             aria-disabled={willFooterBeClickable() ? isFooterPending() : undefined}
             classList={{
               [styles.clickable]: isFooterClickable(),

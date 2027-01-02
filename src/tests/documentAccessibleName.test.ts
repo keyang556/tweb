@@ -6,6 +6,7 @@ import I18n from '@lib/langPack';
 import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
+import formatBytes from '@helpers/formatBytes';
 import type {MyDocument} from '@appManagers/appDocsManager';
 
 vi.mock('@components/wrappers/photo', () => ({default: async() => ({images: {}})}));
@@ -30,7 +31,10 @@ beforeAll(async() => {
 async function nameOf(doc: Omit<Partial<MyDocument>, 'mime_type'> & {mime_type: string}) {
   const element = await wrapDocument(fileInMessage(doc));
   document.body.append(element);
-  return element.querySelector('.document-ico')!.getAttribute('aria-label');
+  const name = element.querySelector('.document-ico')!.getAttribute('aria-label')!;
+  const suffix = ', ' + formatBytes(doc.size ?? 0).textContent + ', ' + I18n.format('AccDescr.FileDownloaded', true);
+  expect(name.endsWith(suffix)).toBe(true);
+  return name.slice(0, -suffix.length);
 }
 
 describe('the button of a file in a message', () => {
@@ -64,8 +68,8 @@ describe('the button of a file in a message', () => {
     button.click();
     await pause(0);
     expect(cancelDownload).toHaveBeenCalledWith('document_256');
-    expect(label).toBe('Cancel download of ' + file_name);
-    expect(button.getAttribute('aria-label')).toBe(action + ' file ' + file_name);
+    expect(label).toBe(['Cancel download of ' + file_name, formatBytes(doc.size).textContent, I18n.format('AccDescr.FileDownloading', true)].join(', '));
+    expect(button.getAttribute('aria-label')).toBe([action + ' file ' + file_name, formatBytes(doc.size).textContent, I18n.format('AccDescr.FileNotCached', true)].join(', '));
     expect(document.activeElement).toBe(button);
   });
 
@@ -77,10 +81,10 @@ describe('the button of a file in a message', () => {
     const row = await wrapDocument(fileInMessage(doc, {uploadingFileName: 'picture.jpg'}));
     document.body.append(row);
     const button = row.querySelector<HTMLButtonElement>('button.document-ico')!;
-    expect(button.getAttribute('aria-label')).toBe('Cancel upload of picture.jpg');
+    expect(button.getAttribute('aria-label')).toBe(['Cancel upload of picture.jpg', formatBytes(doc.size).textContent, I18n.format('AccDescr.FileUploading', true)].join(', '));
     upload.resolve();
     await pause(0);
-    expect(button.getAttribute('aria-label')).toBe('Download file picture.jpg');
+    expect(button.getAttribute('aria-label')).toBe(['Download file picture.jpg', formatBytes(doc.size).textContent, I18n.format('AccDescr.FileDownloaded', true)].join(', '));
     expect(button.querySelector('.manual')).toBeNull();
   });
 
